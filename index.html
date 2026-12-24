@@ -841,11 +841,16 @@
   });
 
   /* ---------- sincronização automática dos procedimentos ----------
-     Ao abrir, o site lê a lista pública (só nome, preço, duração e
-     categoria) que o Meu Estúdio publica. Se a lista vier válida, ela
-     substitui os procedimentos da página: novo aparece, removido some,
-     preço editado atualiza. Se falhar, der 404 ou vier vazia, ficam os
-     9 procedimentos fixos acima, sem mostrar erro pra cliente.
+     O site lê a lista pública (só nome, preço, duração e categoria)
+     que o Meu Estúdio publica: ao abrir, a cada 60 segundos e ao
+     voltar o foco/visibilidade da aba. Se a lista vier válida e
+     diferente da atual, ela substitui os procedimentos da página sem
+     recarregar: novo aparece, removido some, preço editado atualiza,
+     preservando a seleção, o total recalculado e a posição de
+     rolagem. Lista igual à atual não re-renderiza nada (sem piscar,
+     sem duplicar). Se falhar, der 404 ou vier vazia, fica a lista que
+     já está na tela (no começo, os 9 procedimentos fixos acima), sem
+     mostrar erro pra cliente.
      O site só lê: não escreve nada e não acessa nenhum outro dado. */
   var CATEGORIAS = [
     {name:"Aplicação", desc:"Começando do zero, em Molde F1."},
@@ -895,6 +900,12 @@
     return btn;
   }
   function aplicarCatalogo(items){
+    /* auto-update sem atrapalhar quem já está agendando: guarda a
+       posição de rolagem e o procedimento focado pra restaurar depois */
+    var rolagemY = window.scrollY || window.pageYOffset || 0;
+    var focado = document.activeElement;
+    var nomeFocado = focado && focado.classList && focado.classList.contains("pick")
+      ? focado.getAttribute("data-name") : null;
     catalog = items;
     var nomes = {};
     items.forEach(function(item){ nomes[item.name] = true; });
@@ -965,10 +976,38 @@
       nota.style.display = (remocao || reposicao) ? "" : "none";
     }
 
+    /* seleção preservada (removido já saiu dela acima) e total
+       recalculado com os preços novos */
     render();
+
+    if (nomeFocado && nomes[nomeFocado]) {
+      var alvo = null;
+      document.querySelectorAll(".pick").forEach(function(btn){
+        if (!alvo && btn.getAttribute("data-name") === nomeFocado) { alvo = btn; }
+      });
+      if (alvo && document.activeElement !== alvo) {
+        try { alvo.focus({preventScroll:true}); } catch (e) { alvo.focus(); }
+      }
+    }
+    if ((window.scrollY || window.pageYOffset || 0) !== rolagemY) {
+      var raiz = document.documentElement;
+      var comportamento = raiz.style.scrollBehavior;
+      raiz.style.scrollBehavior = "auto";
+      window.scrollTo(0, rolagemY);
+      raiz.style.scrollBehavior = comportamento;
+    }
   }
+  var ultimaListaAplicada = null; /* impressão da lista que está na tela */
+  var sincronizando = false;
+  var ultimaLeitura = 0;
   function sincronizarProcedimentos(){
-    if (!window.fetch) { return; }
+    if (!window.fetch || sincronizando) { return; }
+    /* foco e visibilidade disparam juntos ao voltar pra aba:
+       uma leitura só, sem repetir em seguida */
+    var agora = Date.now();
+    if (agora - ultimaLeitura < 2000) { return; }
+    ultimaLeitura = agora;
+    sincronizando = true;
     var url = "https://firestore.googleapis.com/v1/projects/meu-estudio-dd7fb" +
               "/databases/(default)/documents/publico/precos?key=AIzaSyA0qAg-lZXmdLIS2SaCZjT3ETNRE_LOoKI";
     var ctrl = window.AbortController ? new AbortController() : null;
@@ -1003,14 +1042,32 @@
             categoria: categoriaDe(f.categoria && f.categoria.stringValue)
           });
         });
-        if (items.length) { aplicarCatalogo(items); }
+        if (!items.length) { return; }
+        /* só re-renderiza se a lista mudou de verdade: leitura igual
+           não mexe na tela, na seleção nem na rolagem */
+        var impressao = JSON.stringify(items);
+        if (impressao === ultimaListaAplicada) { return; }
+        ultimaListaAplicada = impressao;
+        aplicarCatalogo(items);
       })
-      .catch(function(){ /* sem lista pública: ficam os procedimentos fixos */ })
-      .then(function(){ if (timer) { clearTimeout(timer); } });
+      .catch(function(){ /* sem lista pública: fica a lista que já está na tela */ })
+      .then(function(){
+        sincronizando = false;
+        if (timer) { clearTimeout(timer); }
+      });
   }
 
   render();
   sincronizarProcedimentos();
+  /* auto-update: relê a cada 60s (aba visível) e ao voltar pra aba,
+     sem recarregar a página e sem perder o agendamento em andamento */
+  setInterval(function(){
+    if (!document.hidden) { sincronizarProcedimentos(); }
+  }, 60000);
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden) { sincronizarProcedimentos(); }
+  });
+  window.addEventListener("focus", sincronizarProcedimentos);
 })();
 
 /* tema claro / roxo + nevezinha de Natal */
