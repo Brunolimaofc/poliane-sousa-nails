@@ -391,9 +391,25 @@
     .portrait img{width:min(46vw,168px)}
     #localizacao{padding-top:44px}
   }
+  /* reduzir animações no aparelho NÃO apaga o clima do site: neve,
+     luzinhas, brilhos e o mapa continuam animando, só que em ritmo
+     mais lento e suave, sem movimentos bruscos ou grandes.
+     Só a rolagem suave fica desligada nesse modo. */
   @media (prefers-reduced-motion:reduce){
-    *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
     html{scroll-behavior:auto}
+    header::after{animation-duration:6s}
+    .place i,.map-tag i{animation-duration:4s}
+    .portrait::before{animation-duration:90s}
+    .spark{animation-duration:4.6s}
+    .pin-ring{animation-duration:4.2s}
+    .pin-ring.r2{animation-delay:2.1s}
+    .studio-glow{animation-duration:4.2s}
+    .studio-spark{animation-duration:4.4s}
+    .pin-bob{animation-duration:5.2s}
+    .route-dash{animation-duration:2.8s}
+    @keyframes pinPulse{0%{opacity:.8;transform:scale(.55)}70%{opacity:.3}100%{opacity:0;transform:scale(1.28)}}
+    @keyframes pinBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+    @keyframes twinkle{0%,100%{opacity:.35;transform:scale(.85) rotate(0deg)}50%{opacity:1;transform:scale(1.05) rotate(8deg)}}
   }
 </style>
 </head>
@@ -808,7 +824,10 @@
   }
   function goChoose(){
     var grid = document.getElementById("priceGrid");
-    document.getElementById("valores").scrollIntoView({behavior:"smooth", block:"start"});
+    document.getElementById("valores").scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block:"start"
+    });
     grid.classList.remove("flash");
     void grid.offsetWidth;
     grid.classList.add("flash");
@@ -1082,27 +1101,38 @@
       ? ["154,107,216", "217,107,168", "196,154,74", "192,160,248"]
       : ["255,255,255", "240,225,255", "255,255,255", "240,215,154"];
   }
+  /* retomada da neve: definida de verdade logo abaixo; o botão de
+     tema chama isto pra garantir que a neve segue caindo (com a
+     paleta nova) depois de trocar claro/roxo, sem duplicar o rAF */
+  var ensureSnow = function(){};
   toggle.addEventListener("click", function(){
     applyTheme(root.getAttribute("data-theme") !== "light");
+    ensureSnow();
   });
 
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { return; }
+  /* mesmo com "reduzir animações" ligado no aparelho, a neve continua
+     caindo — só com menos flocos, mais lenta e balançando menos */
+  var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   var canvas = document.getElementById("snow");
-  var ctx = canvas.getContext("2d");
+  var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+  if (!ctx) { return; }
   var W = 0, H = 0, flakes = [], raf = null, last = 0;
 
   function build(){
     W = window.innerWidth; H = window.innerHeight;
     canvas.width = W; canvas.height = H;
-    var count = Math.max(24, Math.min(78, Math.floor(W / 15)));
+    var calm = reducedMotion.matches;
+    var count = calm
+      ? Math.max(16, Math.min(36, Math.floor(W / 28)))
+      : Math.max(24, Math.min(78, Math.floor(W / 15)));
     flakes = [];
     for (var i = 0; i < count; i++) {
       flakes.push({
         x: Math.random() * W,
         y: Math.random() * H,
         r: 0.8 + Math.random() * 2.1,
-        speed: 0.35 + Math.random() * 0.75,
-        sway: 14 + Math.random() * 30,
+        speed: calm ? 0.16 + Math.random() * 0.34 : 0.35 + Math.random() * 0.75,
+        sway: calm ? 6 + Math.random() * 14 : 14 + Math.random() * 30,
         phase: Math.random() * Math.PI * 2,
         alpha: 0.35 + Math.random() * 0.55,
         tone: i % snowPalette.length
@@ -1127,19 +1157,32 @@
     }
     raf = requestAnimationFrame(frame);
   }
-  function start(){ if (!raf) { last = 0; raf = requestAnimationFrame(frame); } }
+  function start(){ if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
   function stop(){ if (raf) { cancelAnimationFrame(raf); raf = null; } }
+  ensureSnow = start;
 
   build();
   start();
   var resizeTimer = null;
   window.addEventListener("resize", function(){
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(build, 180);
+    resizeTimer = setTimeout(function(){ build(); start(); }, 180);
   });
+  /* voltar pra aba (ou pra página guardada no voltar do navegador)
+     retoma a neve; sair pausa sem deixar rAF rodando escondido */
   document.addEventListener("visibilitychange", function(){
     if (document.hidden) { stop(); } else { start(); }
   });
+  window.addEventListener("pageshow", start);
+  window.addEventListener("focus", start);
+  /* ligar/desligar "reduzir animações" com o site aberto só muda o
+     ritmo da neve (menos flocos e mais lenta), nunca para de vez */
+  function onMotionPreferenceChange(){ build(); start(); }
+  if (reducedMotion.addEventListener) {
+    reducedMotion.addEventListener("change", onMotionPreferenceChange);
+  } else if (reducedMotion.addListener) {
+    reducedMotion.addListener(onMotionPreferenceChange);
+  }
 })();
 </script>
 </body>
