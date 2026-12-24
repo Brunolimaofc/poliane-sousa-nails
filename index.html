@@ -189,6 +189,7 @@
   .price-box p{color:var(--faint);font-size:.86rem;margin:2px 0 8px;line-height:1.45}
   .row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line-soft)}
   .row .n{line-height:1.3;font-size:.96rem}
+  .row .n .dur{color:var(--faint);font-size:.82rem;white-space:nowrap}
   .row .dots{flex:1;border-bottom:1px dotted var(--dots);min-width:12px}
   .row .v{font-family:"IBM Plex Mono",monospace;font-size:1.02rem;font-weight:600;white-space:nowrap}
   .row .v small{font-size:.72rem;color:var(--gold-text);font-weight:500}
@@ -907,7 +908,6 @@
     {name:"Reposição de unha", price:10}
   ];
   var selected = {};
-  var picks = document.querySelectorAll(".pick");
   var list = document.getElementById("summaryList");
   var hint = document.getElementById("summaryHint");
   var totalBox = document.getElementById("summaryTotal");
@@ -915,7 +915,10 @@
   var toast = document.getElementById("toast");
   var toastTimer = null;
 
-  function money(v){ return "R$ " + v; }
+  function priceNum(v){
+    return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(".", ",");
+  }
+  function money(v){ return "R$ " + priceNum(v); }
   function chosen(){
     return catalog.filter(function(item){ return selected[item.name]; });
   }
@@ -937,7 +940,7 @@
   function render(){
     var items = chosen();
     var total = items.reduce(function(sum, item){ return sum + item.price; }, 0);
-    picks.forEach(function(btn){
+    document.querySelectorAll(".pick").forEach(function(btn){
       btn.setAttribute("aria-pressed", selected[btn.getAttribute("data-name")] ? "true" : "false");
     });
     list.innerHTML = "";
@@ -999,12 +1002,14 @@
     showToast("Selecione pelo menos um procedimento para agendar.");
   }
 
-  picks.forEach(function(btn){
-    btn.addEventListener("click", function(){
-      var name = btn.getAttribute("data-name");
-      if (selected[name]) { delete selected[name]; } else { selected[name] = true; }
-      render();
-    });
+  /* delegação: vale também para os procedimentos que vêm da sincronização */
+  document.addEventListener("click", function(ev){
+    var btn = ev.target.closest ? ev.target.closest(".pick") : null;
+    if (!btn) { return; }
+    var name = btn.getAttribute("data-name");
+    if (!name) { return; }
+    if (selected[name]) { delete selected[name]; } else { selected[name] = true; }
+    render();
   });
 
   document.querySelectorAll(".js-agendar").forEach(function(link){
@@ -1022,7 +1027,177 @@
     });
   });
 
+  /* ---------- sincronização automática dos procedimentos ----------
+     Ao abrir, o site lê a lista pública (só nome, preço, duração e
+     categoria) que o Meu Estúdio publica. Se a lista vier válida, ela
+     substitui os procedimentos da página: novo aparece, removido some,
+     preço editado atualiza. Se falhar, der 404 ou vier vazia, ficam os
+     9 procedimentos fixos acima, sem mostrar erro pra cliente.
+     O site só lê: não escreve nada e não acessa nenhum outro dado. */
+  var CATEGORIAS = [
+    {name:"Aplicação", desc:"Começando do zero, em Molde F1."},
+    {name:"Manutenção", desc:"Para manter firme e no formato."},
+    {name:"Extras", desc:"Para completar o atendimento."}
+  ];
+  function semAcento(s){
+    return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+  function categoriaDe(raw){
+    var c = typeof raw === "string" ? raw.trim().slice(0, 60) : "";
+    if (!c) { return "Extras"; }
+    for (var i = 0; i < CATEGORIAS.length; i++) {
+      if (semAcento(CATEGORIAS[i].name) === semAcento(c)) { return CATEGORIAS[i].name; }
+    }
+    return c;
+  }
+  function numeroDe(campo){
+    if (!campo) { return NaN; }
+    if (campo.doubleValue !== undefined) { return Number(campo.doubleValue); }
+    if (campo.integerValue !== undefined) { return Number(campo.integerValue); }
+    return NaN;
+  }
+  function linhaProcedimento(item){
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "row pick";
+    btn.setAttribute("aria-pressed", selected[item.name] ? "true" : "false");
+    btn.setAttribute("data-name", item.name);
+    btn.setAttribute("data-price", String(item.price));
+    var tick = document.createElement("span");
+    tick.className = "tick"; tick.setAttribute("aria-hidden", "true");
+    var n = document.createElement("span");
+    n.className = "n"; n.textContent = item.name;
+    if (item.duracao > 0) {
+      var dur = document.createElement("span");
+      dur.className = "dur";
+      dur.textContent = " · " + item.duracao + " min";
+      n.appendChild(dur);
+    }
+    var dots = document.createElement("span"); dots.className = "dots";
+    var v = document.createElement("span"); v.className = "v";
+    var small = document.createElement("small"); small.textContent = "R$";
+    v.appendChild(small);
+    v.appendChild(document.createTextNode(" " + priceNum(item.price)));
+    btn.appendChild(tick); btn.appendChild(n); btn.appendChild(dots); btn.appendChild(v);
+    return btn;
+  }
+  function aplicarCatalogo(items){
+    catalog = items;
+    var nomes = {};
+    items.forEach(function(item){ nomes[item.name] = true; });
+    Object.keys(selected).forEach(function(name){
+      if (!nomes[name]) { delete selected[name]; }
+    });
+
+    /* caixas agrupadas por categoria, na ordem Aplicação/Manutenção/Extras */
+    var ordem = CATEGORIAS.map(function(c){ return c.name; });
+    items.forEach(function(item){
+      if (ordem.indexOf(item.categoria) === -1) { ordem.push(item.categoria); }
+    });
+    var grid = document.getElementById("priceGrid");
+    grid.innerHTML = "";
+    ordem.forEach(function(cat){
+      var doGrupo = items.filter(function(item){ return item.categoria === cat; });
+      if (!doGrupo.length) { return; }
+      var box = document.createElement("div");
+      box.className = "price-box";
+      var h3 = document.createElement("h3"); h3.textContent = cat;
+      box.appendChild(h3);
+      var conhecida = CATEGORIAS.filter(function(c){ return c.name === cat; })[0];
+      if (conhecida) {
+        var p = document.createElement("p"); p.textContent = conhecida.desc;
+        box.appendChild(p);
+      }
+      doGrupo.forEach(function(item){ box.appendChild(linhaProcedimento(item)); });
+      grid.appendChild(box);
+    });
+
+    /* destaques do topo: os 3 primeiros procedimentos da lista atual */
+    var chips = document.querySelector(".chips");
+    if (chips) {
+      chips.innerHTML = "";
+      items.slice(0, 3).forEach(function(item){
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip pick";
+        chip.setAttribute("aria-pressed", selected[item.name] ? "true" : "false");
+        chip.setAttribute("data-name", item.name);
+        chip.appendChild(document.createTextNode(item.name + " "));
+        var b = document.createElement("b"); b.textContent = money(item.price);
+        chip.appendChild(b);
+        chips.appendChild(chip);
+      });
+    }
+
+    /* nota abaixo dos valores acompanha preço/presença de Remoção e Reposição */
+    var nota = document.querySelector(".price-note");
+    if (nota) {
+      var remocao = items.filter(function(i){ return semAcento(i.name) === "remocao"; })[0];
+      var reposicao = items.filter(function(i){ return semAcento(i.name).indexOf("reposicao") === 0; })[0];
+      nota.innerHTML = "";
+      if (remocao) {
+        nota.appendChild(document.createTextNode("Vem de outro lugar com alongamento ou gel? Adicione a "));
+        var br = document.createElement("b");
+        br.textContent = remocao.name + " (" + money(remocao.price) + ")";
+        nota.appendChild(br);
+        nota.appendChild(document.createTextNode(". "));
+      }
+      if (reposicao) {
+        nota.appendChild(document.createTextNode("Quebrou uma unha? "));
+        var bp = document.createElement("b");
+        bp.textContent = reposicao.name + " por " + money(reposicao.price);
+        nota.appendChild(bp);
+        nota.appendChild(document.createTextNode(", sem esperar a manutenção."));
+      }
+      nota.style.display = (remocao || reposicao) ? "" : "none";
+    }
+
+    render();
+  }
+  function sincronizarProcedimentos(){
+    if (!window.fetch) { return; }
+    var url = "https://firestore.googleapis.com/v1/projects/meu-estudio-dd7fb" +
+              "/databases/(default)/documents/publico/precos?key=AIzaSyA0qAg-lZXmdLIS2SaCZjT3ETNRE_LOoKI";
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 8000) : null;
+    fetch(url, {cache:"no-store", signal: ctrl ? ctrl.signal : undefined})
+      .then(function(resp){
+        if (!resp.ok) { throw new Error("http " + resp.status); }
+        return resp.json();
+      })
+      .then(function(doc){
+        var values = doc && doc.fields && doc.fields.procedimentos &&
+                     doc.fields.procedimentos.arrayValue &&
+                     doc.fields.procedimentos.arrayValue.values;
+        if (!Array.isArray(values) || !values.length) { return; }
+        var vistos = {};
+        var items = [];
+        values.slice(0, 100).forEach(function(v){
+          var f = v && v.mapValue && v.mapValue.fields;
+          if (!f) { return; }
+          var nome = f.nome && typeof f.nome.stringValue === "string"
+            ? f.nome.stringValue.trim().slice(0, 120) : "";
+          var preco = numeroDe(f.preco);
+          if (!nome || vistos[nome]) { return; }
+          if (!isFinite(preco) || preco < 0 || preco > 100000) { return; }
+          var duracao = numeroDe(f.duracao);
+          vistos[nome] = true;
+          items.push({
+            name: nome,
+            price: Math.round(preco * 100) / 100,
+            duracao: isFinite(duracao) && duracao > 0 && duracao <= 1440
+              ? Math.round(duracao) : 0,
+            categoria: categoriaDe(f.categoria && f.categoria.stringValue)
+          });
+        });
+        if (items.length) { aplicarCatalogo(items); }
+      })
+      .catch(function(){ /* sem lista pública: ficam os procedimentos fixos */ })
+      .then(function(){ if (timer) { clearTimeout(timer); } });
+  }
+
   render();
+  sincronizarProcedimentos();
 })();
 
 /* tema claro / roxo + nevezinha de Natal */
