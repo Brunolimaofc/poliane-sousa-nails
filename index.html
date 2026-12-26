@@ -108,7 +108,9 @@
     min-height:48px;transition:transform .25s,box-shadow .25s,background .25s;white-space:nowrap;
   }
   .btn svg{width:20px;height:20px;flex:none}
-  .btn-gold{background:linear-gradient(120deg,var(--gold2),var(--gold) 55%,#b98c3e);color:#2a1a05;box-shadow:0 10px 28px rgba(217,178,106,.32)}
+  /* botões dourados com letra branca: dourado mais fundo pra leitura ficar boa */
+  .btn-gold{background:linear-gradient(120deg,#c49a4a,#a87a22 55%,#8a621f);color:#ffffff;font-weight:700;
+    text-shadow:0 1px 2px rgba(90,60,10,.35);box-shadow:0 10px 28px rgba(217,178,106,.32)}
   .btn-gold:hover{transform:translateY(-2px);box-shadow:0 16px 36px rgba(217,178,106,.45)}
   .btn-ghost{background:var(--ghost-bg);color:var(--ink);border:1px solid var(--line)}
   .btn-ghost:hover{background:var(--ghost-hover);transform:translateY(-2px)}
