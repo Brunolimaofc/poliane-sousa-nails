@@ -205,7 +205,7 @@
   /* foto da profissional sempre redonda: círculo dourado ao redor,
      com brilho roxo suave girando devagar e halo lilás respirando */
   .hero-photo{grid-area:photo;position:relative;z-index:0;justify-self:center;
-    width:min(100%,400px);aspect-ratio:1/1;margin:14px auto}
+    width:min(100%,320px);aspect-ratio:1/1;margin:14px auto}
   @property --ring-angle{syntax:"<angle>";initial-value:210deg;inherits:false}
   .hero-photo::before{content:"";position:absolute;inset:-13px;border-radius:50%;
     pointer-events:none;opacity:.95;animation:ringSheen 26s linear infinite;
@@ -247,7 +247,7 @@
   /* tablet em pe: duas colunas compactas, sem foto gigante empilhada */
   @media (min-width:700px) and (max-width:1023px){
     .hero{column-gap:36px}
-    .hero-photo{width:min(100%,360px)}
+    .hero-photo{width:min(100%,290px)}
     .hero-body .actions .btn{padding:11px 19px;min-height:46px;font-size:.96rem}
   }
   /* celular em pe: titulo, foto e texto empilhados e compactos */
@@ -255,7 +255,7 @@
     .hero{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "photo" "body";row-gap:16px}
     .hero-head{text-align:center}
     .hero-head h1{font-size:clamp(1.92rem,8.6vw,2.4rem);margin:12px 0 0}
-    .hero-photo{width:min(76vw,310px);margin:12px auto}
+    .hero-photo{width:min(62vw,250px);margin:12px auto}
     .hero-badge{bottom:12px;padding:7px 12px;font-size:.8rem}
     .pro{text-align:center;margin-top:20px}
   }
@@ -265,7 +265,7 @@
       grid-template-areas:"head photo" "body photo";column-gap:34px;row-gap:0}
     .hero-head{text-align:left}
     .hero-head h1{margin:10px 0 8px}
-    .hero-photo{width:min(100%,280px,68vh);margin:10px auto}
+    .hero-photo{width:min(100%,230px,60vh);margin:10px auto}
     .hero-badge{bottom:10px;padding:6px 11px;font-size:.78rem}
     .pro{margin-top:14px;padding-top:12px}
     .pro b{font-size:1.12rem}
