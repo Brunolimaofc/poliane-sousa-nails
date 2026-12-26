@@ -286,6 +286,13 @@
   .row .dots{flex:1;border-bottom:1px dotted var(--dots);min-width:10px}
   .row .v{font-family:"IBM Plex Mono",monospace;font-size:.95rem;font-weight:600;white-space:nowrap}
   .row .v small{font-size:.7rem;color:var(--gold-text);font-weight:500}
+  /* campanha vigente: preço normal riscado ao lado do preço da
+     campanha (dourado), com a data discreta logo abaixo */
+  .row .v.has-camp{color:var(--gold-text);text-align:right;line-height:1.25}
+  .row .v .old{color:var(--faint);font-size:.78rem;font-weight:500;
+    text-decoration:line-through;margin-right:6px}
+  .row .v .camp-ate{display:block;font-family:"Manrope",sans-serif;font-size:.68rem;
+    font-weight:600;letter-spacing:.02em;color:var(--gold-text);margin-top:1px}
   /* tablet: categorias empilhadas com itens em duas colunas e o
      resumo em faixa (informação à esquerda, agendar à direita) */
   @media (min-width:700px) and (max-width:1023px){
@@ -1161,7 +1168,8 @@
   });
 
   /* ---------- sincronização automática dos procedimentos ----------
-     O site lê a lista pública (só nome, preço, duração e categoria)
+     O site lê a lista pública (nome, preço, duração, categoria e,
+     em campanha vigente, preço normal e data final da campanha)
      que o Meu Estúdio publica: ao abrir, a cada 60 segundos e ao
      voltar o foco/visibilidade da aba. Se a lista vier válida e
      diferente da atual, ela substitui os procedimentos da página sem
@@ -1190,6 +1198,20 @@
     if (campo.integerValue !== undefined) { return Number(campo.integerValue); }
     return NaN;
   }
+  /* campanhaAte vem como texto AAAA-MM-DD: só vira "DD/MM" se for
+     uma data de verdade (mês/dia válidos, ano bissexto incluído);
+     qualquer outra coisa é ignorada sem quebrar a lista */
+  function campanhaAteDe(raw){
+    if (typeof raw !== "string") { return ""; }
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+    if (!m) { return ""; }
+    var ano = Number(m[1]), mes = Number(m[2]), dia = Number(m[3]);
+    if (ano < 2000 || ano > 2100 || mes < 1 || mes > 12 || dia < 1) { return ""; }
+    var d = new Date(Date.UTC(ano, mes - 1, dia));
+    if (d.getUTCFullYear() !== ano || d.getUTCMonth() !== mes - 1 ||
+        d.getUTCDate() !== dia) { return ""; }
+    return m[3] + "/" + m[2];
+  }
   function linhaProcedimento(item){
     var btn = document.createElement("button");
     btn.type = "button";
@@ -1209,9 +1231,33 @@
     }
     var dots = document.createElement("span"); dots.className = "dots";
     var v = document.createElement("span"); v.className = "v";
+    /* campanha vigente: preco já é o preço da campanha; o normal
+       aparece riscado ao lado e a data, discreta, logo abaixo.
+       Seleção, total e WhatsApp seguem usando só item.price. */
+    if (item.precoNormal > item.price || item.campanhaAte) {
+      v.className = "v has-camp";
+      if (item.precoNormal > item.price) {
+        var old = document.createElement("s");
+        old.className = "old";
+        old.textContent = money(item.precoNormal);
+        v.appendChild(old);
+      }
+      btn.setAttribute("aria-label", item.name +
+        (item.duracao > 0 ? ", " + item.duracao + " min" : "") +
+        (item.precoNormal > item.price
+          ? ", de " + money(item.precoNormal) + " por " + money(item.price)
+          : ", " + money(item.price)) +
+        (item.campanhaAte ? ", campanha até " + item.campanhaAte : ""));
+    }
     var small = document.createElement("small"); small.textContent = "R$";
     v.appendChild(small);
     v.appendChild(document.createTextNode(" " + priceNum(item.price)));
+    if (item.campanhaAte) {
+      var ate = document.createElement("span");
+      ate.className = "camp-ate";
+      ate.textContent = "campanha até " + item.campanhaAte;
+      v.appendChild(ate);
+    }
     btn.appendChild(tick); btn.appendChild(n); btn.appendChild(dots); btn.appendChild(v);
     return btn;
   }
@@ -1304,10 +1350,21 @@
           if (!nome || vistos[nome]) { return; }
           if (!isFinite(preco) || preco < 0 || preco > 100000) { return; }
           var duracao = numeroDe(f.duracao);
+          /* campanha ativa (opcional): preco já é o preço da
+             campanha; precoNormal só vale se for número finito,
+             dentro do mesmo teto e maior que o preço da campanha */
+          var precoCampanha = Math.round(preco * 100) / 100;
+          var precoNormal = numeroDe(f.precoNormal);
+          precoNormal = isFinite(precoNormal) && precoNormal > precoCampanha &&
+                        precoNormal <= 100000
+            ? Math.round(precoNormal * 100) / 100 : 0;
+          if (precoNormal <= precoCampanha) { precoNormal = 0; }
           vistos[nome] = true;
           items.push({
             name: nome,
-            price: Math.round(preco * 100) / 100,
+            price: precoCampanha,
+            precoNormal: precoNormal,
+            campanhaAte: campanhaAteDe(f.campanhaAte && f.campanhaAte.stringValue),
             duracao: isFinite(duracao) && duracao > 0 && duracao <= 1440
               ? Math.round(duracao) : 0,
             categoria: categoriaDe(f.categoria && f.categoria.stringValue)
